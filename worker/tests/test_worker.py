@@ -164,3 +164,57 @@ def test_upload_and_mock_job_lifecycle():
         )
         assert file_resp.status_code == 200
         assert len(file_resp.content) > 0
+
+
+def test_reconcile_workflow_handles_subdirs_and_missing_required():
+    workflow = {
+        "1": {
+            "class_type": "WanVideoModelLoader",
+            "inputs": {
+                "model": "Wan2_2-I2V-A14B-HIGH_fp8_e4m3fn_scaled_KJ.safetensors",
+                "attention_mode": "sageattn",
+                "obsolete_param": 123,
+            },
+        },
+        "7": {
+            "class_type": "WanVideoSampler",
+            "inputs": {
+                "model": ["1", 0],
+                "steps": 6,
+            },
+        },
+    }
+    object_info = {
+        "WanVideoModelLoader": {
+            "input": {
+                "required": {
+                    "model": [["I2V/Wan2_2-I2V-A14B-HIGH_fp8_e4m3fn_scaled_KJ.safetensors", "other.safetensors"]],
+                    "base_precision": [["bf16", "fp16"]],
+                    "attention_mode": [["sdpa", "flash_attn"]],
+                },
+                "optional": {},
+            }
+        },
+        "WanVideoSampler": {
+            "input": {
+                "required": {
+                    "model": ["WANVIDEOMODEL"],
+                    "steps": ["INT", {"default": 20}],
+                    "denoise_strength": ["FLOAT", {"default": 1.0}],
+                },
+                "optional": {},
+            }
+        },
+    }
+
+    reconciled = ComfyUIClient.reconcile_workflow(workflow, object_info)
+    loader = reconciled["1"]["inputs"]
+    assert loader["model"] == "I2V/Wan2_2-I2V-A14B-HIGH_fp8_e4m3fn_scaled_KJ.safetensors"
+    assert loader["attention_mode"] == "sdpa"
+    assert loader["base_precision"] == "bf16"
+    assert "obsolete_param" not in loader
+
+    sampler = reconciled["7"]["inputs"]
+    assert sampler["model"] == ["1", 0]
+    assert sampler["steps"] == 6
+    assert sampler["denoise_strength"] == 1.0

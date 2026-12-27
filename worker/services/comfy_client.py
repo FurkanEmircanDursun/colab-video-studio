@@ -41,6 +41,113 @@ class ComfyUIClient:
     def __init__(self, base_url: str = COMFYUI_URL, workflows_dir: Path = WORKFLOWS_DIR) -> None:
         self.base_url = base_url.rstrip("/")
         self.workflows_dir = workflows_dir
+        self._object_info_cache: Optional[dict[str, Any]] = None
+
+    async def get_object_info(self, refresh: bool = False) -> dict[str, Any]:
+        if self._object_info_cache is not None and not refresh:
+            return self._object_info_cache
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.get(f"{self.base_url}/object_info")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    if isinstance(data, dict):
+                        self._object_info_cache = data
+                        return data
+        except Exception:
+            pass
+        return {}
+
+    @staticmethod
+    def _pick_combo_match(key: str, value: Any, choices: list[Any]) -> Any:
+        if not choices:
+            return value
+        if value in choices:
+            return value
+        if key == "attention_mode" and "sdpa" in choices:
+            return "sdpa"
+
+        val_str = str(value)
+        val_name = Path(val_str.replace("\\", "/")).name.lower()
+        for choice in choices:
+            if Path(str(choice).replace("\\", "/")).name.lower() == val_name:
+                return choice
+
+        val_lower = val_str.lower()
+        for hint in ("i2v", "s2v", "infinitetalk", "umt5", "vae"):
+            if hint in val_lower:
+                for choice in choices:
+                    if hint in str(choice).lower():
+                        return choice
+
+        return choices[0]
+
+    @staticmethod
+    def _default_for_spec(spec: Any) -> Any:
+        if not isinstance(spec, (list, tuple)) or not spec:
+            return ""
+        first = spec[0]
+        if isinstance(first, list):
+            return first[0] if first else ""
+        if len(spec) > 1 and isinstance(spec[1], dict) and "default" in spec[1]:
+            return spec[1]["default"]
+        if first == "INT":
+            return 0
+        if first == "FLOAT":
+            return 0.0
+        if first == "BOOLEAN":
+            return False
+        if first == "STRING":
+            return ""
+        return ""
+
+    @classmethod
+    def reconcile_workflow(
+        cls,
+        workflow: dict[str, Any],
+        object_info: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Align workflow node inputs with ComfyUI's live /object_info schema."""
+        if not object_info:
+            return workflow
+
+        reconciled = copy.deepcopy(workflow)
+        for node in reconciled.values():
+            if not isinstance(node, dict):
+                continue
+            class_type = node.get("class_type")
+            node_spec = object_info.get(class_type) if class_type else None
+            if not isinstance(node_spec, dict):
+                continue
+
+            input_def = node_spec.get("input", {})
+            required = input_def.get("required", {}) if isinstance(input_def, dict) else {}
+            optional = input_def.get("optional", {}) if isinstance(input_def, dict) else {}
+            allowed = {**optional, **required}
+
+            inputs = node.setdefault("inputs", {})
+            if not isinstance(inputs, dict):
+                continue
+
+            # Remove keys not accepted by this installed node version
+            for key in list(inputs.keys()):
+                if key not in allowed:
+                    del inputs[key]
+
+            # Fill any missing required fields with schema defaults
+            for key, spec in required.items():
+                if key not in inputs:
+                    inputs[key] = cls._default_for_spec(spec)
+
+            # Reconcile COMBO dropdown values (e.g., subdirs from hf_hub_download)
+            for key, val in list(inputs.items()):
+                if isinstance(val, list):
+                    continue  # Linked node output reference like ["2", 0]
+                spec = allowed.get(key)
+                if isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], list):
+                    inputs[key] = cls._pick_combo_match(key, val, spec[0])
+
+        return reconciled
 
     @staticmethod
     def resolve_dimensions(aspect_ratio: AspectRatio, quality: QualityPreset) -> tuple[int, int]:
@@ -181,12 +288,19 @@ class ComfyUIClient:
         ws_url = self.base_url.replace("http://", "ws://").replace("https://", "wss://")
         ws_url = f"{ws_url}/ws?clientId={client_id}"
 
+        object_info = await self.get_object_info()
+        if object_info:
+            workflow = self.reconcile_workflow(workflow, object_info)
+
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
                 f"{self.base_url}/prompt",
                 json={"prompt": workflow, "client_id": client_id},
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(
+                    f"ComfyUI /prompt reddetti ({resp.status_code}): {resp.text[:1500]}"
+                )
             prompt_id = resp.json()["prompt_id"]
 
         loop = asyncio.get_running_loop()

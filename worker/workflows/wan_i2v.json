@@ -2,7 +2,7 @@
   "1": {
     "class_type": "WanVideoModelLoader",
     "inputs": {
-      "model": "Wan2_2-I2V-A14B-HIGH_fp8_e4m3fn_scaled_KJ.safetensors",
+      "model": "I2V/Wan2_2-I2V-A14B-HIGH_fp8_e4m3fn_scaled_KJ.safetensors",
       "base_precision": "bf16",
       "quantization": "disabled",
       "load_device": "offload_device",
@@ -64,6 +64,7 @@
       "steps": 6,
       "cfg": 1.0,
       "shift": 5.0,
+      "denoise_strength": 1.0,
       "seed": 42,
       "force_offload": true,
       "scheduler": "unipc",
