@@ -34,3 +34,5 @@ worker/tmp/
 Thumbs.db
 .vscode/
 .idea/
+firebase-debug*.log
+
