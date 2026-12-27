@@ -66,6 +66,8 @@ class ComfyUIClient:
             return value
         if key == "attention_mode" and "sdpa" in choices:
             return "sdpa"
+        if key == "quantization" and "fp8_e4m3fn" in choices:
+            return "fp8_e4m3fn"
 
         val_str = str(value)
         val_name = Path(val_str.replace("\\", "/")).name.lower()
@@ -277,6 +279,16 @@ class ComfyUIClient:
                 payload = resp.json()
                 return str(payload.get("name", path.name))
 
+    async def free_memory(self, unload_models: bool = False) -> None:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await client.post(
+                    f"{self.base_url}/free",
+                    json={"unload_models": unload_models, "free_memory": True},
+                )
+        except Exception:
+            pass
+
     async def queue_and_wait(
         self,
         workflow: dict[str, Any],
@@ -329,39 +341,42 @@ class ComfyUIClient:
         except asyncio.TimeoutError:
             pass
 
-        # Fetch output video metadata from /history/{prompt_id}
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            hist_resp = await client.get(f"{self.base_url}/history/{prompt_id}")
-            hist_resp.raise_for_status()
-            history = hist_resp.json().get(prompt_id, {})
-            outputs = history.get("outputs", {})
+        try:
+            # Fetch output video metadata from /history/{prompt_id}
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                hist_resp = await client.get(f"{self.base_url}/history/{prompt_id}")
+                hist_resp.raise_for_status()
+                history = hist_resp.json().get(prompt_id, {})
+                outputs = history.get("outputs", {})
 
-            video_info: Optional[dict[str, str]] = None
-            for node_output in outputs.values():
-                for key in ("gifs", "videos", "images"):
-                    items = node_output.get(key)
-                    if items:
-                        for item in items:
-                            if str(item.get("filename", "")).lower().endswith((".mp4", ".webm", ".mov")):
-                                video_info = item
-                                break
+                video_info: Optional[dict[str, str]] = None
+                for node_output in outputs.values():
+                    for key in ("gifs", "videos", "images"):
+                        items = node_output.get(key)
+                        if items:
+                            for item in items:
+                                if str(item.get("filename", "")).lower().endswith((".mp4", ".webm", ".mov")):
+                                    video_info = item
+                                    break
+                        if video_info:
+                            break
                     if video_info:
                         break
-                if video_info:
-                    break
 
-            if not video_info:
-                raise RuntimeError("ComfyUI çıktısında MP4 video bulunamadı.")
+                if not video_info:
+                    raise RuntimeError("ComfyUI çıktısında MP4 video bulunamadı.")
 
-            view_resp = await client.get(
-                f"{self.base_url}/view",
-                params={
-                    "filename": video_info["filename"],
-                    "subfolder": video_info.get("subfolder", ""),
-                    "type": video_info.get("type", "output"),
-                },
-            )
-            view_resp.raise_for_status()
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_bytes(view_resp.content)
-            return output_path
+                view_resp = await client.get(
+                    f"{self.base_url}/view",
+                    params={
+                        "filename": video_info["filename"],
+                        "subfolder": video_info.get("subfolder", ""),
+                        "type": video_info.get("type", "output"),
+                    },
+                )
+                view_resp.raise_for_status()
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_bytes(view_resp.content)
+                return output_path
+        finally:
+            await self.free_memory(unload_models=False)

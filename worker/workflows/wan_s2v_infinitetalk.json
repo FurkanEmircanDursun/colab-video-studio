@@ -4,7 +4,7 @@
     "inputs": {
       "model": "S2V/Wan2_2-S2V-14B_fp8_e4m3fn_scaled_KJ.safetensors",
       "base_precision": "bf16",
-      "quantization": "disabled",
+      "quantization": "fp8_e4m3fn_scaled",
       "load_device": "offload_device",
       "attention_mode": "sageattn"
     }
@@ -22,7 +22,7 @@
       "model_name": "umt5-xxl-enc-bf16.safetensors",
       "precision": "bf16",
       "load_device": "offload_device",
-      "quantization": "disabled"
+      "quantization": "fp8_e4m3fn"
     }
   },
   "4": {
@@ -71,6 +71,7 @@
       "start_latent_strength": 1.0,
       "end_latent_strength": 1.0,
       "force_offload": true,
+      "tiled_vae": true,
       "vae": ["2", 0],
       "start_image": ["6", 0]
     }
