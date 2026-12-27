@@ -1,0 +1,126 @@
+{
+  "1": {
+    "class_type": "WanVideoModelLoader",
+    "inputs": {
+      "model": "Wan2_2-S2V-14B_fp8_e4m3fn_scaled_KJ.safetensors",
+      "base_precision": "bf16",
+      "quantization": "disabled",
+      "load_device": "offload_device",
+      "attention_mode": "sageattn"
+    }
+  },
+  "2": {
+    "class_type": "WanVideoVAELoader",
+    "inputs": {
+      "model_name": "Wan2_1_VAE_bf16.safetensors",
+      "precision": "bf16"
+    }
+  },
+  "3": {
+    "class_type": "LoadWanVideoT5TextEncoder",
+    "inputs": {
+      "model_name": "umt5-xxl-enc-bf16.safetensors",
+      "precision": "bf16",
+      "load_device": "offload_device",
+      "quantization": "disabled"
+    }
+  },
+  "4": {
+    "class_type": "Wav2VecModelLoader",
+    "inputs": {
+      "model": "TencentGameMate/chinese-wav2vec2-base",
+      "base_precision": "fp16",
+      "load_device": "main_device"
+    }
+  },
+  "5": {
+    "class_type": "MultiTalkModelLoader",
+    "inputs": {
+      "model": "Wan2_1-InfiniteTalk_Single_Q8.gguf"
+    }
+  },
+  "6": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "portrait.png",
+      "upload": "image"
+    }
+  },
+  "7": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": "speech.wav"
+    }
+  },
+  "8": {
+    "class_type": "WanVideoTextEncode",
+    "inputs": {
+      "t5": ["3", 0],
+      "positive_prompt": "natural talking person, expressive face, subtle head movement, studio lighting",
+      "negative_prompt": "blurry, distorted mouth, low quality, watermark, text",
+      "force_offload": true
+    }
+  },
+  "9": {
+    "class_type": "WanVideoImageToVideoEncode",
+    "inputs": {
+      "width": 832,
+      "height": 480,
+      "num_frames": 81,
+      "noise_aug_strength": 0.0,
+      "start_latent_strength": 1.0,
+      "end_latent_strength": 1.0,
+      "force_offload": true,
+      "vae": ["2", 0],
+      "start_image": ["6", 0]
+    }
+  },
+  "10": {
+    "class_type": "WanVideoSampler",
+    "inputs": {
+      "model": ["1", 0],
+      "image_embeds": ["9", 0],
+      "text_embeds": ["8", 0],
+      "multitalk_embeds": ["5", 0],
+      "audio": ["7", 0],
+      "wav2vec_model": ["4", 0],
+      "steps": 6,
+      "cfg": 1.0,
+      "shift": 5.0,
+      "seed": 42,
+      "force_offload": true,
+      "scheduler": "unipc",
+      "context_frames": 81,
+      "context_overlap": 16,
+      "riflex_freq_index": 0
+    }
+  },
+  "11": {
+    "class_type": "WanVideoDecode",
+    "inputs": {
+      "vae": ["2", 0],
+      "samples": ["10", 0],
+      "enable_vae_tiling": true,
+      "tile_x": 272,
+      "tile_y": 272,
+      "tile_stride_x": 144,
+      "tile_stride_y": 128
+    }
+  },
+  "12": {
+    "class_type": "VHS_VideoCombine",
+    "inputs": {
+      "images": ["11", 0],
+      "audio": ["7", 0],
+      "frame_rate": 16,
+      "loop_count": 0,
+      "filename_prefix": "wan_s2v_scene",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 18,
+      "save_metadata": false,
+      "pingpong": false,
+      "save_output": true
+    }
+  }
+}
